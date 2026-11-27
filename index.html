@@ -268,7 +268,7 @@
     <strong>สิ่งที่แก้รอบนี้:</strong> (1) การดึงยอดเงินตอนนี้ใช้สองวิธีร่วมกัน — หาเลขติดป้ายชื่อก่อน ถ้าไม่เจอ (เพราะ OCR อ่านคอลัมน์ป้ายชื่อกับตัวเลขแยกกัน) จะนับตำแหน่งจากท้ายกลุ่มตัวเลข 7 ค่าสุดท้ายแทน ซึ่งเป็นโครงสร้างตายตัวของใบเสร็จ CP ALL เสมอ — ทดสอบแล้วทั้งสองกรณี (2) เพิ่มคอลัมน์ "เลขสาขา" อ่านจาก "สาขาที่ออกใบกำกับภาษี : #####" ที่พิมพ์อยู่บนใบทุกใบ (ไม่ใช่จากตราปั๊มสี เพราะแบบฟอร์มนี้ไม่มี)<br>
     <strong>เรื่องการ "เทรน":</strong> ปุ่ม ✓/✗ บันทึกกฎยกเว้นลงในเบราว์เซอร์แบบถาวร (ใช้ localStorage-like API สะสมไปเรื่อยๆ ไม่หายเมื่อกด "ล้างทั้งหมด" หรือปิดหน้าเว็บ — หายเฉพาะถ้าล้างข้อมูลเบราว์เซอร์เท่านั้น) จำนวนครั้งสะสมโชว์อยู่มุมซ้ายบนของกล่องอัปโหลด — **ขอย้ำอีกครั้งว่านี่ไม่ใช่ AI ที่เทรนโมเดลจริง** เป็นแค่รายการคำที่ยืนยัน/ปฏิเสธไว้ใช้ในการจับคู่ครั้งต่อไป<br>
     <strong>Excel:</strong> ชีท "รายละเอียด" มีข้อมูลตรวจสอบทั้งหมดไว้ตรวจทาน — ชีท "กรอกเอกสาร" กรอก CODE/ชื่อร้าน/ผู้จัดการเขตให้อัตโนมัติถ้าจับสาขาได้<br>
-    <span style="opacity:0.5;">build 2026-11-16-1</span>
+    <span style="opacity:0.5;">build 2026-11-27-1</span>
   </footer>
 </div>
 
@@ -535,7 +535,7 @@
       invoiceNo: b.excel.invoiceNo||'', branchCode: b.excel.branchCode||'',
       date: b.excel.date ? localISODate(b.excel.date) : '',
       itemDescription: b.excel.itemDescription||'',
-      namePass: b.namePass, addressOk: b.addressOk, inRange: b.inRange,
+      namePass: b.namePass, addressOk: b.addressOk, issuerOk: b.issuerOk, inRange: b.inRange,
       subtotal: b.excel.subtotal||'', total: b.excel.total||'',
       chosenAmount: b.chosenAmount||'', useIncludeVat: b.useIncludeVat,
       overallScore: b.overallScore
@@ -619,15 +619,16 @@
       'ที่อยู่ลูกค้าถูกต้อง': r.addressOk ? '✅' : '❌',
       'ประเภทเอกสาร': r.isCopy ? 'สำเนา' : 'ต้นฉบับ',
       'อยู่ในกำหนดวันที่': r.inRange ? '✅' : '❌',
+      'ผู้ออกมีชื่อ/ที่อยู่/เลขภาษี': r.issuerOk === undefined ? '' : (r.issuerOk ? '✅' : '❌'),
       'ตรวจซ้ำ': r.dupNote || ''
     }));
     const detailSheet = XLSX.utils.json_to_sheet(detailRows, {
       header: ['ไฟล์','หน้า','ใบที่','เลขสาขา','ผู้ออกใบเสร็จ','วันที่เอกสาร',
         'รายการสินค้า','ก่อน VAT','รวมทั้งสิ้น','ยอดที่เลือกใช้','ประเภทยอด','% ตรง',
-        'รายการตัดVat','ชื่อลูกค้าถูกต้อง','ที่อยู่ลูกค้าถูกต้อง','ประเภทเอกสาร','อยู่ในกำหนดวันที่','ตรวจซ้ำ']
+        'รายการตัดVat','ชื่อลูกค้าถูกต้อง','ที่อยู่ลูกค้าถูกต้อง','ประเภทเอกสาร','อยู่ในกำหนดวันที่','ผู้ออกมีชื่อ/ที่อยู่/เลขภาษี','ตรวจซ้ำ']
     });
-    styleHeaderRow(detailSheet, 18);
-    formatNumberCols(detailSheet, ['ก่อน VAT','รวมทั้งสิ้น','ยอดที่เลือกใช้','รายการตัดVat'], 18);
+    styleHeaderRow(detailSheet, 19);
+    formatNumberCols(detailSheet, ['ก่อน VAT','รวมทั้งสิ้น','ยอดที่เลือกใช้','รายการตัดVat'], 19);
     XLSX.utils.book_append_sheet(wb, detailSheet, 'รายละเอียด');
     // "กรอกเอกสาร" sheet — same column layout as the Cafe Amazon COCO/HANA
     // master data sheet the user works from (CODE / ชื่อร้าน / จำนวนเงิน /
@@ -811,25 +812,29 @@
         }
       }catch(e){}
     }
-    const lm = rawText.match(/ชื่อผู้ซื้อ|ชือผู้ซื้อ|ผู้ซื้อสินค้า|ชื่อลูกค้า|ชื่อสมาชิก|Bill\s*To|Customer\s*Name|Sold\s*To/i);
+    const lm = rawText.match(/ชื่อผู้ซื้อ|ชือผู้ซื้อ|ผู้ซื้อสินค้า|ชื่อลูกค้า|ชื่อสมาชิก|ชื่อบริษัท|Bill\s*To|Customer\s*Name|Sold\s*To/i);
     const labelIdx = lm ? lm.index : -1;
     // Makro / Go Wholesale print the buyer name FIRST ("POS ID# บริษัท ปตท. …")
     // and the "Customer Name" / tax-id labels only after it — so also anchor
     // on the first line that actually reads like the buyer's name (its most
     // distinctive word, e.g. "น้ำมันและการค้าปลีก"). The issuer's own header
     // lines never contain it, so this can't pull the window up into them.
+    // Every distinctive name word is tried (not just the longest) so a name
+    // that the OCR broke across two lines is still found by its other word,
+    // and the EARLIEST matching line wins.
     let nameIdx = -1;
-    const core = (nameWords || []).map(w => canonicalizeText(w)).sort((a,b) => b.length - a.length)[0];
-    if(core && stripSpace(core).length >= 6){
+    const cores = (nameWords || []).map(w => canonicalizeText(w))
+      .filter(w => stripSpace(w).length >= 6 && !/^\(?(มหาชน|จำกัด)\)?[.,]?$/.test(w.trim()));
+    if(cores.length){
       let off = 0;
       for(const line of rawText.split('\n')){
-        if(line.trim().length >= 6 && approxFindChars(core, line).score >= 0.8){ nameIdx = off; break; }
+        if(line.trim().length >= 6 && cores.some(c => approxFindChars(c, line).score >= (/^บริษัท/.test(stripSpace(c)) ? 0.9 : 0.8))){ nameIdx = off; break; }
         off += line.length + 1;
       }
     }
     let start = [taxStart, labelIdx, nameIdx].filter(x => x >= 0).reduce((a,b) => Math.min(a,b), Infinity);
     if(!isFinite(start)) start = -1;
-    if(start === -1) return { primary: rawText, extended: rawText };
+    if(start === -1) return { primary: rawText, extended: rawText, start: -1 };
     const windowText = rawText.slice(start);
     const upper = windowText.toUpperCase();
     const endMarkers = ['จำนวน', 'รายการสินค้า', 'ลำดับ', 'รหัสสินค้า', 'DESCRIPTION', 'U.PRICE', 'QUANTITY'];
@@ -846,7 +851,7 @@
     // land here something matched where it shouldn't have, so fall back to
     // the full page rather than silently reporting "not found".
     const primary = result.trim().length < 40 ? rawText : result;
-    return { primary, extended: windowText };
+    return { primary, extended: windowText, start };
   }
   // Also mask out the customer's own tax-id digits from that scoped text
   // before word-matching, so a numeric field like a postal code can't
@@ -1230,7 +1235,45 @@
       const name = mm[0].replace(/\s*(ส[าำ].{0,2}ขา|เลขที่|เลขประจำตัว|ใบเสร็จ|ใบกำกับ|โปรดทราบ|ma\s*k\s*ro).*$/i,'').replace(/[\s:：]+$/,'').trim();
       if(name.replace(/\s/g,'').length >= 6) return name;
     }
+    // Fallback: any header line carrying a company-form word.
+    for(const l of lines){
+      if(/ปตท|น้ำมันและการค้าปลีก|ผู้ซื้อ/.test(l)) continue;
+      if(/จำกัด|Co\.?,?\s*Ltd|Limited|\(มหาชน\)/i.test(l)){
+        const name = l.replace(/\s*(ส[าำ].{0,2}ขา|เลขที่|เลขประจำตัว|\d).*$/,'').replace(/[\s:：]+$/,'').trim();
+        if(name.replace(/\s/g,'').length >= 6) return name;
+      }
+    }
     return '';
+  }
+  // Issuer (the shop that issued the receipt): per the user, all that's needed
+  // is that its NAME, ADDRESS and TAX ID are printed. Looked for only in the
+  // part of the page ABOVE the buyer block, so the buyer's own data can't
+  // satisfy it. Deliberately lenient — presence, not exact text.
+  function extractIssuerInfo(rawText, customerTaxId, customerStart){
+    let region = (customerStart > 30) ? rawText.slice(0, customerStart) : rawText.slice(0, 700);
+    const name = extractVendorName(region);
+    // 13-digit tax id (spaces/dashes allowed between digits), or a tax-id
+    // label followed by a long digit run; never the buyer's own id.
+    let tax = '';
+    const labelled = region.match(/(?:เลขประจำตัวผู้เสียภาษี(?:อากร)?|TAX\s*ID(?:\s*No)?|ทะเบียนเลขที่|Tax\s*Reg\w*)[^0-9]{0,25}((?:\d[\s\-]?){10,14})/i);
+    const run = region.match(/(?<!\d)(?:\d[\s\-]?){12}\d(?!\d)/);
+    for(const c of [labelled && labelled[1], run && run[0]]){
+      if(!c) continue;
+      const d = c.replace(/\D/g,'');
+      if(d.length >= 10 && d !== customerTaxId){ tax = d; break; }
+    }
+    // Address: a line with an address word (เลขที่/ถนน/ตำบล/แขวง/เขต/จังหวัด/
+    // อาคาร/ชั้น/หมู่/ซอย …) plus a digit, or a 5-digit postal code after a
+    // province-ish word.
+    let addr = '';
+    for(const raw of region.split('\n')){
+      const l = raw.trim();
+      if(!l) continue;
+      if(/(เลขที่|หมู่|ม\.\s*\d|ถนน|ถ\.|ซอย|ซ\.|ตำบล|ต\.|แขวง|อำเภอ|อ\.|เขต|จังหวัด|จ\.|อาคาร|ชั้น|กรุงเทพ|นนทบุรี|Road|Rd\.|Soi|District|Province)/.test(l) && /\d/.test(l)){
+        addr = l.slice(0, 160); break;
+      }
+    }
+    return { name, tax, addr, hasName: !!name, hasTax: !!tax, hasAddr: !!addr };
   }
   // Best-effort grab of the first actual item row's description (e.g.
   // "โซดาสิงห์ 325 มล. แพ็ค 6") from under the "รายการสินค้า" column header —
@@ -1516,7 +1559,10 @@
         const custBBox = customerTaxId && tessWords.length ? findBboxDigits(customerTaxId, tessWords) : null;
         const custPass = custR.score >= 0.9;
 
-        const addressOk = namePass && addrPass && custPass;
+        const issuer = extractIssuerInfo(rawText, customerTaxId, customerSection.start);
+        const issuerOk = issuer.hasName && issuer.hasTax && issuer.hasAddr;
+        const issuerScore = ((issuer.hasName?1:0) + (issuer.hasTax?1:0) + (issuer.hasAddr?1:0)) / 3;
+        const addressOk = namePass && addrPass && custPass && issuerOk;
 
         const excel = extractExcelFields(rawText);
         // (invoiceNo's leading S/5 fix lives directly in extractInvoiceNo —
@@ -1565,14 +1611,14 @@
         const chosenAmount = useIncludeVat ? excel.total : excel.subtotal;
 
         // Score = customer name 40%, customer address (head office/branch) 25%,
-        // customer tax id 15% — rescaled to 100%.
-        const overallScore = ((nameAvg*0.40) + (addrAvg*0.25) + (custR.score*0.15)) / 0.80;
+        // customer tax id 15%, issuer has name+address+tax id 10% — rescaled to 100%.
+        const overallScore = ((nameAvg*0.40) + (addrAvg*0.25) + (custR.score*0.15) + (issuerScore*0.10)) / 0.90;
 
         allBills.push({
           file: entry.file.name, page: p+1, totalPagesInFile: entry.canvases.length,
           nameResults, nameAvg, namePass, wordResults, addrAvg, addrPass, addrText,
           custR, custBBox, custPass,
-          addressOk, inRange, useIncludeVat, chosenAmount,
+          addressOk, issuer, issuerOk, inRange, useIncludeVat, chosenAmount,
           overallScore, isCopy: detectCopy(rawText),
           excel, rawText, canvas, hasTessWords: tessWords.length > 0
         });
@@ -1783,6 +1829,22 @@
     iTitle.className = 'detail-section-title';
     iTitle.textContent = `ผู้ออกใบเสร็จ: ${b.excel.vendor || '(อ่านชื่อไม่ได้)'} · เลขสาขาที่อ่านได้: ${b.excel.branchCode || '— ไม่พบ —'}`;
     wrap.appendChild(iTitle);
+    {
+      const iList = document.createElement('div');
+      iList.className = 'field-list';
+      const is = b.issuer || {};
+      [['ชื่อผู้ออก', is.name, is.hasName], ['ที่อยู่ผู้ออก', is.addr, is.hasAddr], ['เลขผู้เสียภาษีผู้ออก', is.tax, is.hasTax]].forEach(([label, val, ok]) => {
+        const row = document.createElement('div');
+        row.className = 'field-item';
+        row.innerHTML = `
+          <div class="fname">${label}</div>
+          <div class="fmatch">${val ? escapeHtml(val) : '<span style="color:var(--seal)">— ไม่พบ —</span>'}</div>
+          <div class="fscore score-num ${ok ? 'ok' : 'bad'}">${ok ? '✓ มี' : '✗ ไม่มี'}</div>
+          <div class="fbtns"></div>`;
+        iList.appendChild(row);
+      });
+      wrap.appendChild(iList);
+    }
 
     const nTitle = document.createElement('div');
     nTitle.className = 'detail-section-title';
