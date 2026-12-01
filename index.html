@@ -268,7 +268,7 @@
     <strong>สิ่งที่แก้รอบนี้:</strong> (1) การดึงยอดเงินตอนนี้ใช้สองวิธีร่วมกัน — หาเลขติดป้ายชื่อก่อน ถ้าไม่เจอ (เพราะ OCR อ่านคอลัมน์ป้ายชื่อกับตัวเลขแยกกัน) จะนับตำแหน่งจากท้ายกลุ่มตัวเลข 7 ค่าสุดท้ายแทน ซึ่งเป็นโครงสร้างตายตัวของใบเสร็จ CP ALL เสมอ — ทดสอบแล้วทั้งสองกรณี (2) เพิ่มคอลัมน์ "เลขสาขา" อ่านจาก "สาขาที่ออกใบกำกับภาษี : #####" ที่พิมพ์อยู่บนใบทุกใบ (ไม่ใช่จากตราปั๊มสี เพราะแบบฟอร์มนี้ไม่มี)<br>
     <strong>เรื่องการ "เทรน":</strong> ปุ่ม ✓/✗ บันทึกกฎยกเว้นลงในเบราว์เซอร์แบบถาวร (ใช้ localStorage-like API สะสมไปเรื่อยๆ ไม่หายเมื่อกด "ล้างทั้งหมด" หรือปิดหน้าเว็บ — หายเฉพาะถ้าล้างข้อมูลเบราว์เซอร์เท่านั้น) จำนวนครั้งสะสมโชว์อยู่มุมซ้ายบนของกล่องอัปโหลด — **ขอย้ำอีกครั้งว่านี่ไม่ใช่ AI ที่เทรนโมเดลจริง** เป็นแค่รายการคำที่ยืนยัน/ปฏิเสธไว้ใช้ในการจับคู่ครั้งต่อไป<br>
     <strong>Excel:</strong> ชีท "รายละเอียด" มีข้อมูลตรวจสอบทั้งหมดไว้ตรวจทาน — ชีท "กรอกเอกสาร" กรอก CODE/ชื่อร้าน/ผู้จัดการเขตให้อัตโนมัติถ้าจับสาขาได้<br>
-    <span style="opacity:0.5;">build 2026-12-01-1</span>
+    <span style="opacity:0.5;">build 2026-12-01-2</span>
   </footer>
 </div>
 
@@ -1532,7 +1532,7 @@
           return matchWord(word, customerSectionMasked, blockWords);
         }
 
-        const nameResults = nameWords.map(w2 => matchWordWide(w2));
+        const nameResults = nameWords.map(w2 => { const r = matchWordWide(w2); return { ...r, word: w2 }; });
         // Generic corporate-suffix words ("จำกัด", "(มหาชน)") are boilerplate present
         // on almost every Thai company name — they carry little identifying value but
         // are short/awkward for OCR, so a single bad read on one of them shouldn't be
@@ -1879,7 +1879,16 @@
       const tier = f.score>=0.95?'ok':f.score>=0.75?'warn':'bad';
       const row = document.createElement('div');
       row.className = 'field-item';
-      row.innerHTML = `<div class="fname"></div><div class="fmatch">${f.match?escapeHtml(f.match):'<span style="color:var(--seal)">— ไม่พบ —</span>'}</div><div class="fscore score-num ${tier}">${(f.score*100).toFixed(0)}%</div><div></div>`;
+      row.innerHTML = `<div class="fname"></div><div class="fmatch">${f.match?escapeHtml(f.match):'<span style="color:var(--seal)">— ไม่พบ —</span>'}</div><div class="fscore score-num ${tier}">${(f.score*100).toFixed(0)}%</div><div class="fbtns"></div>`;
+      row.querySelector('.fname').textContent = f.word || '';
+      const nb = row.querySelector('.fbtns');
+      const nOk = document.createElement('button');
+      nOk.className = 'small'; nOk.textContent = '✓ ถูก';
+      nOk.onclick = (ev) => { ev.stopPropagation(); if(f.match) markAlias(f.word, f.match); nOk.classList.add('active-ok'); };
+      const nBad = document.createElement('button');
+      nBad.className = 'small'; nBad.textContent = '✗ ผิด';
+      nBad.onclick = (ev) => { ev.stopPropagation(); if(f.match) markReject(f.word, f.match); nBad.classList.add('active-bad'); };
+      nb.appendChild(nOk); nb.appendChild(nBad);
       nList.appendChild(row);
     });
     wrap.appendChild(nList);
