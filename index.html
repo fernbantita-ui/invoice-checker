@@ -268,7 +268,7 @@
     <strong>สิ่งที่แก้รอบนี้:</strong> (1) การดึงยอดเงินตอนนี้ใช้สองวิธีร่วมกัน — หาเลขติดป้ายชื่อก่อน ถ้าไม่เจอ (เพราะ OCR อ่านคอลัมน์ป้ายชื่อกับตัวเลขแยกกัน) จะนับตำแหน่งจากท้ายกลุ่มตัวเลข 7 ค่าสุดท้ายแทน ซึ่งเป็นโครงสร้างตายตัวของใบเสร็จ CP ALL เสมอ — ทดสอบแล้วทั้งสองกรณี (2) เพิ่มคอลัมน์ "เลขสาขา" อ่านจาก "สาขาที่ออกใบกำกับภาษี : #####" ที่พิมพ์อยู่บนใบทุกใบ (ไม่ใช่จากตราปั๊มสี เพราะแบบฟอร์มนี้ไม่มี)<br>
     <strong>เรื่องการ "เทรน":</strong> ปุ่ม ✓/✗ บันทึกกฎยกเว้นลงในเบราว์เซอร์แบบถาวร (ใช้ localStorage-like API สะสมไปเรื่อยๆ ไม่หายเมื่อกด "ล้างทั้งหมด" หรือปิดหน้าเว็บ — หายเฉพาะถ้าล้างข้อมูลเบราว์เซอร์เท่านั้น) จำนวนครั้งสะสมโชว์อยู่มุมซ้ายบนของกล่องอัปโหลด — **ขอย้ำอีกครั้งว่านี่ไม่ใช่ AI ที่เทรนโมเดลจริง** เป็นแค่รายการคำที่ยืนยัน/ปฏิเสธไว้ใช้ในการจับคู่ครั้งต่อไป<br>
     <strong>Excel:</strong> ชีท "รายละเอียด" มีข้อมูลตรวจสอบทั้งหมดไว้ตรวจทาน — ชีท "กรอกเอกสาร" กรอก CODE/ชื่อร้าน/ผู้จัดการเขตให้อัตโนมัติถ้าจับสาขาได้<br>
-    <span style="opacity:0.5;">build 2026-11-27-1</span>
+    <span style="opacity:0.5;">build 2026-12-01-1</span>
   </footer>
 </div>
 
@@ -834,7 +834,7 @@
     }
     let start = [taxStart, labelIdx, nameIdx].filter(x => x >= 0).reduce((a,b) => Math.min(a,b), Infinity);
     if(!isFinite(start)) start = -1;
-    if(start === -1) return { primary: rawText, extended: rawText, start: -1 };
+    if(start === -1) return { primary: rawText, extended: rawText, start: -1, end: -1 };
     const windowText = rawText.slice(start);
     const upper = windowText.toUpperCase();
     const endMarkers = ['จำนวน', 'รายการสินค้า', 'ลำดับ', 'รหัสสินค้า', 'DESCRIPTION', 'U.PRICE', 'QUANTITY'];
@@ -851,7 +851,8 @@
     // land here something matched where it shouldn't have, so fall back to
     // the full page rather than silently reporting "not found".
     const primary = result.trim().length < 40 ? rawText : result;
-    return { primary, extended: windowText, start };
+    const scoped = result.trim().length >= 40;
+    return { primary, extended: windowText, start, end: scoped ? start + endIdx : -1 };
   }
   // Also mask out the customer's own tax-id digits from that scoped text
   // before word-matching, so a numeric field like a postal code can't
@@ -882,6 +883,27 @@
       }
     }
     return out;
+  }
+  // The OCR words that make up rawText[startOff, endOff). Words come out of
+  // Tesseract in the same order as the text, so the position of each word is
+  // found by counting non-space characters. Used to keep highlight boxes (and
+  // the box search) inside the buyer block — the matched TEXT already comes
+  // only from that block, but the box search used to scan every word on the
+  // page and could land on a look-alike word elsewhere (e.g. "ชั้น" in the
+  // footnotes).
+  function wordsInWindow(tw, rawText, startOff, endOff){
+    if(startOff < 0 || endOff <= startOff) return tw;
+    const pre = stripSpace(rawText.slice(0, startOff)).length;
+    const upto = stripSpace(rawText.slice(0, endOff)).length;
+    let acc = 0;
+    const out = [];
+    for(const w of tw){
+      const len = stripSpace(w.text).length;
+      const mid = acc + len/2;
+      if(mid >= pre && mid < upto) out.push(w);
+      acc += len;
+    }
+    return out.length >= 3 ? out : tw;
   }
   function windowJoin(tw, start, w){ return tw.slice(start,start+w).map(x=>stripSpace(canonicalizeText(x.text))).join(''); }
   function windowJoinDigits(tw, start, w){ return tw.slice(start,start+w).map(x=>x.text).join('').replace(/\D/g,''); }
@@ -1505,8 +1527,9 @@
         // (stamp, totals, signature) is unrelated to the customer's name/
         // address and matching against it risks a false-positive hit on
         // unrelated text.
+        const blockWords = wordsInWindow(tessWords, rawText, customerSection.start, customerSection.end);
         function matchWordWide(word){
-          return matchWord(word, customerSectionMasked, tessWords);
+          return matchWord(word, customerSectionMasked, blockWords);
         }
 
         const nameResults = nameWords.map(w2 => matchWordWide(w2));
@@ -1556,7 +1579,7 @@
 
         const digitsOnly = rawText.replace(/\D/g,'');
         const custR = customerTaxId ? approxFindChars(customerTaxId, digitsOnly) : {score:1, match:''};
-        const custBBox = customerTaxId && tessWords.length ? findBboxDigits(customerTaxId, tessWords) : null;
+        const custBBox = customerTaxId && blockWords.length ? findBboxDigits(customerTaxId, blockWords) : null;
         const custPass = custR.score >= 0.9;
 
         const issuer = extractIssuerInfo(rawText, customerTaxId, customerSection.start);
